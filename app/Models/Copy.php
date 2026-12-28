@@ -12,4 +12,11 @@ class Copy extends Model {
  public function title(){ return $this->belongsTo(Title::class); }
  public function activeLoan(){ return $this->hasOne(Loan::class)->where('status','active')->whereNull('returned_at'); }
  public function statusLabel(): string { return self::STATUSES[$this->status]??$this->status; }
+ public function hasHistory(): bool {
+   return Loan::withTrashed()->where('copy_id',$this->id)->exists()
+     || LoanRequest::withTrashed()->where('copy_id',$this->id)->exists()
+     || DamageRecord::withTrashed()->where('copy_id',$this->id)->exists()
+     || WriteOff::withTrashed()->where('copy_id',$this->id)->exists()
+     || ShelfAuditScan::where('copy_id',$this->id)->exists();
+ }
 }

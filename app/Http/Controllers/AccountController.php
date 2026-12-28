@@ -1,15 +1,26 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\{CustomField,Role,User};
+use App\Models\{Copy,CustomField,Role,Title,User};
 use App\Services\AccountService;
+use App\Support\{Digits,Search};
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\{Rule,ValidationException};
 class AccountController extends Controller {
  public function __construct(private AccountService $accounts){}
  public function index(Request $request){
    $this->authorize('viewAny',User::class);
+   $canSee=auth()->user()->canSeeContact();
+   $term=trim((string)$request->q);
    $users=User::with(['role','creator'])
-     ->when($request->q,fn($q)=>$q->where(fn($w)=>$w->where('name','like',"%{$request->q}%")->orWhere('email','like',"%{$request->q}%")->orWhere('phone','like',"%{$request->q}%")->orWhere('academic_number','like',"%{$request->q}%")))
+     ->when($term!=='',fn($q)=>$q->where(function($w) use($term,$canSee){
+       Search::whereLike($w,'name',$term);
+       Search::orWhereLike($w,'academic_number',$term);
+       if($canSee){
+         Search::orWhereLike($w,'email',$term);
+         Search::orWhereLike($w,'phone',$term);
+       }
+     }))
      ->when($request->user_type,fn($q)=>$q->where('user_type',$request->user_type))
      ->latest()->paginate(20)->withQueryString();
    return view('accounts.index',compact('users'));
@@ -20,7 +31,7 @@ class AccountController extends Controller {
    abort_unless(array_key_exists($type,User::TYPES) && auth()->user()->canCreateType($type),403);
    return view('accounts.create',[
      'type'=>$type,'types'=>$this->allowedTypes(),
-     'roles'=>Role::orderBy('level','desc')->get(),
+     'roles'=>Role::orderBy('id')->get(),
      'customFields'=>CustomField::where('user_type',$type)->where('active',true)->orderBy('sort_order')->get(),
      'registerAndLend'=>false,
    ]);
@@ -40,22 +51,38 @@ class AccountController extends Controller {
  public function store(Request $request){
    $this->authorize('create',User::class);
    $data=$this->validateAccount($request);
+   if($request->boolean('register_and_lend')){
+     abort_unless(auth()->user()->hasPermission('accounts.register_and_lend')||auth()->user()->isSuperAdmin(),403);
+     if(trim((string)($data['lend_barcode']??''))===''){
+       return back()->withInput()->withErrors(['lend_barcode'=>'أدخل باركود النسخة المراد تسليمها لإتمام «سجّل وأَعِر».']);
+     }
+   }
    if(!$request->boolean('duplicate_confirmed')){
      $dup=$this->accounts->findPossibleDuplicate($data['name'],$data['phone']??null);
      if($dup) return back()->withInput()->with('duplicate_warning',"يوجد حساب مشابه: {$dup->name} ({$dup->email}) بنفس رقم الهاتف. إن كان شخصًا مختلفًا فعّل تأكيد الإنشاء رغم التشابه.");
    }
+   if($request->boolean('register_and_lend')){
+     try {
+       [$result,$loan]=DB::transaction(function() use($data){
+         $res=$this->accounts->create(auth()->user(),$data);
+         $bc=Digits::normalize($data['lend_barcode']); $low=mb_strtolower($bc);
+         $copy=Copy::whereRaw('LOWER(barcode) = ?',[$low])->first()
+           ?? Title::whereRaw('LOWER(barcode) = ? OR LOWER(code) = ?',[$low,$low])->first()?->availableCopies()->first();
+         if(!$copy){
+           throw ValidationException::withMessages(['lend_barcode'=>'لم تُوجد نسخة متاحة بالباركود المدخل، فلم يُنشأ الحساب ولم تتم الإعارة.']);
+         }
+         $l=app(\App\Services\LoanService::class)->directLend($res['user'],$copy);
+         return [$res,$l];
+       });
+     } catch(ValidationException $e){
+       return back()->withInput()->withErrors($e->errors());
+     }
+     $msg='تم إنشاء الحساب وتسليم الكتاب فورًا (سجّل وأَعِر). التيكيت: '.$loan->ticket_number
+       .' — كلمة المرور المؤقتة (تظهر مرة واحدة): '.$result['temporary_password'];
+     return redirect()->route('accounts.index')->with('success',$msg)->with('temporary_password',$result['temporary_password']);
+   }
    $result=$this->accounts->create(auth()->user(),$data);
    $msg='تم إنشاء الحساب. كلمة المرور المؤقتة (تظهر مرة واحدة): '.$result['temporary_password'];
-   if($request->boolean('register_and_lend') && $request->filled('lend_barcode')){
-     $bc=\App\Support\Digits::normalize($request->lend_barcode); $low=mb_strtolower($bc);
-     $copy=\App\Models\Copy::whereRaw('LOWER(barcode) = ?',[$low])->first()
-       ?? \App\Models\Title::whereRaw('LOWER(barcode) = ? OR LOWER(code) = ?',[$low,$low])
-            ->first()?->availableCopies()->first();
-     if(!$copy) $msg.=' — لكن لم تُوجد نسخة متاحة بالباركود المدخل، فلم تتم الإعارة.';
-     else { try{ $loan=app(\App\Services\LoanService::class)->directLend($result['user'],$copy);
-       $msg.=' — وسُلّم الكتاب فورًا (سجّل وأَعِر). التيكيت: '.$loan->ticket_number;
-     }catch(\Illuminate\Validation\ValidationException $e){ $msg.=' — لكن تعذّرت الإعارة: '.collect($e->errors())->flatten()->implode(' '); } }
-   }
    return redirect()->route('accounts.index')->with('success',$msg)->with('temporary_password',$result['temporary_password']);
  }
  private function validateAccount(Request $request): array {
@@ -64,7 +91,10 @@ class AccountController extends Controller {
    $rules=[
      'user_type'=>['required',Rule::in(array_keys(User::TYPES))],
      'name'=>['required','string','max:255'],
-     'email'=>['required','email','max:255','unique:users,email'],
+     'email'=>['required','email','max:255','unique:users,email',function($attr,$val,$fail){
+       if(User::withTrashed()->whereRaw('LOWER(email) = ?',[mb_strtolower(trim((string)$val))])->exists())
+         $fail('البريد الإلكتروني مسجّل بالفعل.');
+     }],
      'phone'=>['required','string','max:30'],
      'department'=>['nullable','string','max:255'],
      'specialization'=>['nullable','string','max:255'],

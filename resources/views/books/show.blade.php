@@ -18,6 +18,6 @@
 @foreach($title->copies as $c)<tr><td class="mono" dir="ltr">{{ $c->barcode }}</td>
 <td><span class="badge {{ ['available'=>'b-green','loaned'=>'b-sky','reserved'=>'b-violet','damaged'=>'b-red','lost'=>'b-slate','processing'=>'b-amber','written_off'=>'b-slate'][$c->status]??'' }}">{{ $c->statusLabel() }}</span></td>
 <td>{{ $c->shelf }}</td>
-<td>@if($c->activeLoan)معارة إلى {{ $c->activeLoan->user?->name }} — الإرجاع {{ $c->activeLoan->due_at?->toDateString() }}@else—@endif</td></tr>@endforeach
+<td>@if($c->activeLoan)@if($canSeeBorrower)معارة إلى {{ $c->activeLoan->user?->name }} — @else معارة — @endif الإرجاع {{ $c->activeLoan->due_at?->toDateString() }}@else—@endif</td></tr>@endforeach
 </table></div>
 </div>@endsection

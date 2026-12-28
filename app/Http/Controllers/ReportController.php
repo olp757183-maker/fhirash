@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\{Category,Copy,Due,Loan,LoanPolicy,Title,User};
+use App\Models\{AuditLog,Category,Copy,Due,Loan,LoanPolicy,Title,User};
+use App\Support\Csv;
 use Illuminate\Http\Request;
 class ReportController extends Controller {
  public const TYPES=['books'=>'تقرير الكتب','loans'=>'تقرير الاستعارات','members'=>'تقرير الأعضاء','dues'=>'تقرير المستحقات','inventory'=>'تقرير المخزون'];
@@ -19,9 +20,12 @@ class ReportController extends Controller {
       'النسخ المتاحة'=>$titles->sum('available_count'),
       'قيمة الاستبدال'=>$titles->sum(fn($t)=>(int)$t->replacement_price*$t->copies_count)];
   } elseif($type==='loans'){
-    $headers=['التيكيت','المستفيد','الكتاب','النسخة','تاريخ الطلب','موعد الإرجاع','الحالة'];
-    $loans=$range(Loan::with(['user','title','copy'])->when($ownScope,fn($q)=>$q->where('user_id',auth()->id()))
-      ->when($holder,fn($q)=>$q->where('policy_holder',$holder)),'created_at')->latest()->get();
+    $headers=['التيكيت','المستفيد','الكتاب','النسخة','تاريخ الاستعارة','موعد الإرجاع','الحالة'];
+    $loans=Loan::with(['user','title','copy'])->when($ownScope,fn($q)=>$q->where('user_id',auth()->id()))
+      ->when($holder,fn($q)=>$q->where('policy_holder',$holder))
+      ->when($from,fn($q)=>$q->where(fn($w)=>$w->whereNotNull('loaned_at')->whereDate('loaned_at','>=',$from)->orWhere(fn($o)=>$o->whereNull('loaned_at')->whereDate('created_at','>=',$from))))
+      ->when($to,fn($q)=>$q->where(fn($w)=>$w->whereNotNull('loaned_at')->whereDate('loaned_at','<=',$to)->orWhere(fn($o)=>$o->whereNull('loaned_at')->whereDate('created_at','<=',$to))))
+      ->latest()->get();
     foreach($loans as $l) $rows[]=[$l->ticket_number,$l->user?->name,$l->title?->title,$l->copy?->barcode,
       $l->loaned_at?->toDateString(),$l->due_at?->toDateString(),
       $l->status==='active'?($l->isOverdue()?'متأخرة':'نشطة'):'مرتجعة'];
@@ -46,13 +50,21 @@ class ReportController extends Controller {
       'المسقط'=>$dues->where('status','waived')->sum('amount'),'عدد السجلات'=>$dues->count()];
   } else {
     $headers=['الكلية / القسم (ديوي)','العناوين','النسخ','المتاح','القيمة التقديرية'];
-    $cats=Category::withCount('titles')->orderBy('dewey')->get();
-    foreach($cats as $c){ $copies=$c->copiesCount(); if($copies===0&&$c->titles_count===0) continue;
-      $avail=Copy::where('status','available')->whereHas('title',fn($q)=>$q->where('category_id',$c->id))->count();
-      $value=Title::where('category_id',$c->id)->withCount('copies')->get()->sum(fn($t)=>(int)$t->replacement_price*$t->copies_count);
-      $rows[]=[$c->name_ar.' ('.$c->dewey.')',$c->titles_count,$copies,$avail,$value]; }
-    $stats=['إجمالي العناوين'=>Title::count(),'إجمالي النسخ'=>Copy::count(),
-      'النسخ المتاحة'=>Copy::where('status','available')->count(),'الكليات / الأقسام الممثلة'=>count($rows)];
+    $cats=Category::when($request->category_id,fn($q)=>$q->where('id',$request->category_id))->orderBy('dewey')->get();
+    $totalTitles=0;$totalCopies=0;$totalAvail=0;
+    foreach($cats as $c){
+      $titleBase=$range(Title::where('category_id',$c->id),'created_at');
+      $titleIds=(clone $titleBase)->pluck('id');
+      $titlesCount=$titleIds->count();
+      $copies=$titleIds->isEmpty()?0:Copy::whereIn('title_id',$titleIds)->count();
+      if($copies===0&&$titlesCount===0) continue;
+      $avail=Copy::whereIn('title_id',$titleIds)->where('status','available')->count();
+      $value=(clone $titleBase)->withCount('copies')->get()->sum(fn($t)=>(int)$t->replacement_price*$t->copies_count);
+      $totalTitles+=$titlesCount;$totalCopies+=$copies;$totalAvail+=$avail;
+      $rows[]=[$c->name_ar.' ('.$c->dewey.')',$titlesCount,$copies,$avail,$value];
+    }
+    $stats=['إجمالي العناوين'=>$totalTitles,'إجمالي النسخ'=>$totalCopies,
+      'النسخ المتاحة'=>$totalAvail,'الكليات / الأقسام الممثلة'=>count($rows)];
   }
   return compact('type','headers','rows','stats')+['generated'=>$request->boolean('generate')||$request->has('type')];
  }
@@ -60,7 +72,9 @@ class ReportController extends Controller {
   abort_unless(auth()->user()->hasModule('reports'),403);
   LoanPolicy::ensureDefaults();
   $r=$this->build($request);
-  $byHolder=Due::open()->with(['user'=>fn($q)=>$q->withTrashed()])->get()
+  $ownScope=auth()->user()->user_type==='department_head';
+  $byHolder=Due::open()->when($ownScope,fn($q)=>$q->where('user_id',auth()->id()))
+    ->with(['user'=>fn($q)=>$q->withTrashed()])->get()
     ->filter(fn($d)=>$d->user!==null)
     ->groupBy(fn($d)=>LoanPolicy::holderKeyFor($d->user))->map(fn($g)=>$g->sum('amount'));
   return view('reports.index',$r+['types'=>self::TYPES,'categories'=>Category::orderBy('dewey')->get(),
@@ -69,8 +83,9 @@ class ReportController extends Controller {
  public function export(Request $request){
   abort_unless(auth()->user()->hasModule('reports'),403);
   $r=$this->build($request);
-  $csv="\xEF\xBB\xBF".implode(',',$r['headers'])."\n";
-  foreach($r['rows'] as $row) $csv.=implode(',',array_map(fn($v)=>'"'.str_replace('"','""',(string)$v).'"',$row))."\n";
+  $csv="\xEF\xBB\xBF".Csv::encodeRow($r['headers']);
+  foreach($r['rows'] as $row) $csv.=Csv::encodeRow($row);
+  AuditLog::record('report.exported',null,['type'=>$r['type'],'rows'=>count($r['rows'])]);
   return response($csv,200,['Content-Type'=>'text/csv; charset=UTF-8',
     'Content-Disposition'=>'attachment; filename="fihristak-report.csv"']);
  }

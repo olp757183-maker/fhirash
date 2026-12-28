@@ -10,9 +10,10 @@ class DamageController extends Controller {
  public function index(Request $request){
   abort_unless(auth()->user()->hasModule('damage'),403);
   $tab=$request->get('tab','damage');
+  $term=trim((string)$request->q);
   $damages=DamageRecord::with(['user','title','copy','due'])
-    ->when($request->q,fn($q)=>$q->where(fn($w)=>$w->whereHas('user',fn($u)=>$u->where('name','like',"%{$request->q}%"))
-      ->orWhereHas('title',fn($t)=>$t->where('title','like',"%{$request->q}%"))))
+    ->when($term!=='',fn($q)=>$q->where(fn($w)=>$w->whereHas('user',fn($u)=>\App\Support\Search::whereLike($u,'name',$term))
+      ->orWhereHas('title',fn($t)=>\App\Support\Search::whereLike($t,'title',$term))))
     ->latest()->paginate(50)->withQueryString();
   $writeOffs=WriteOff::with(['title','copy','due','decider'])->latest()->paginate(50)->withQueryString();
   $overdue=Loan::active()->with(['user','title','copy'])->get()->filter(fn($l)=>$l->isOverdue())->values();

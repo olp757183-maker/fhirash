@@ -14,8 +14,10 @@
 <div id="selbar" class="card" style="display:none;background:var(--brand800);color:#fff">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
     <span>تم تحديد <span id="selcount">0</span> كتابًا</span>
-    <span style="display:inline-flex;gap:.5rem">
+    <span style="display:inline-flex;gap:.5rem;flex-wrap:wrap">
       <button type="button" class="btn small acc" onclick="printSelectedLabels()">طباعة ملصقات المحدّد</button>
+      <button type="button" class="btn small secondary" style="color:#fff;border-color:rgba(255,255,255,.4)" onclick="exportSelectedBooks()">تصدير المحدّد (CSV)</button>
+      @if($staff)<button type="button" class="btn small danger" onclick="deleteSelectedBooks()">حذف المحدّد</button>@endif
       <button type="button" class="btn small ghost" style="color:#fff" onclick="clearSel()">إلغاء التحديد</button>
     </span>
   </div>
@@ -55,6 +57,16 @@ function printSelectedLabels(){
   const ids=[...document.querySelectorAll('.sel:checked')].map(x=>x.value);
   if(!ids.length) return;
   openAppModal('{{ route('books.labels') }}?ids='+encodeURIComponent(ids.join(',')),'طباعة ملصقات النسخ');
+}
+function exportSelectedBooks(){
+  const ids=[...document.querySelectorAll('.sel:checked')].map(x=>x.value);
+  if(!ids.length) return;
+  window.location.href='{{ route('books.export') }}?ids='+encodeURIComponent(ids.join(','));
+}
+function deleteSelectedBooks(){
+  const ids=[...document.querySelectorAll('.sel:checked')].map(x=>x.value);
+  if(!ids.length) return;
+  openAppModal('{{ route('books.bulk_delete.confirm') }}?ids='+encodeURIComponent(ids.join(',')),'تأكيد الحذف الجماعي للكتب');
 }
 </script>
 @endsection

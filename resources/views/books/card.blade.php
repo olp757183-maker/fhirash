@@ -7,10 +7,12 @@
       <a class="btn ghost" href="{{ route('books.show',$title) }}">رجوع</a>
     </div>
   </div>
-  <div class="drow"><span>الكود</span><strong class="mono" dir="ltr">{{ $title->code }}</strong></div>
-  <div class="drow"><span>ISBN</span><strong class="mono" dir="ltr">{{ $title->isbn ?? '—' }}</strong></div>
-  <div class="drow"><span>رقم ديوي</span><strong class="mono" dir="ltr">{{ $title->dewey_code ?? $title->category?->dewey ?? '—' }}</strong></div>
-  <div class="drow"><span>الرف</span><strong>{{ $title->shelf ?? '—' }}</strong></div>
+  <div class="no-print">
+    <div class="drow"><span>الكود</span><strong class="mono" dir="ltr">{{ $title->code }}</strong></div>
+    <div class="drow"><span>ISBN</span><strong class="mono" dir="ltr">{{ $title->isbn ?? '—' }}</strong></div>
+    <div class="drow"><span>رقم ديوي</span><strong class="mono" dir="ltr">{{ $title->dewey_code ?? $title->category?->dewey ?? '—' }}</strong></div>
+    <div class="drow"><span>الرف</span><strong>{{ $title->shelf ?? '—' }}</strong></div>
+  </div>
 
   <h2 class="no-print" style="margin-top:1rem;font-size:1rem">ملصقات باركود النسخ ({{ $title->copies->count() }}) — مقاس {{ $labelCfg['width'] }}×{{ $labelCfg['height'] }} مم</h2>
   @foreach($title->copies->chunk($labelCfg['per_page']) as $pageCopies)

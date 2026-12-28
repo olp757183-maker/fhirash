@@ -1,22 +1,29 @@
 <?php
 namespace App\Http\Controllers;
-use App\Models\{AuditLog,Backup,CustomField,LoanPolicy,OptionItem,Role,Setting};
+use App\Models\{AuditLog,Backup,CustomField,LoanPolicy,OptionItem,Role,Setting,Title,User};
+use App\Services\SweepService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\{DB,Storage};
+use Illuminate\Validation\{Rule,ValidationException};
 class SettingsController extends Controller {
  private function superOnly(){ abort_unless(auth()->user()->isSuperAdmin(),403); }
  public function index(Request $request){ $this->superOnly();
   LoanPolicy::ensureDefaults(); OptionItem::ensureDefaults();
+  foreach(Role::all() as $r){
+    LoanPolicy::firstOrCreate(['holder_key'=>'role:'.$r->id],
+      ['role_id'=>$r->id,'label'=>$r->name]+collect(LoanPolicy::defaults()['staff'])->except('label')->all()
+      +['auto_suspend_dues'=>true,'auto_suspend_overdue'=>true,'manual_due_amounts'=>[500,1000,2000,5000]]);
+  }
   return view('settings.index',['tab'=>$request->get('tab','institution'),
    'institution'=>['name'=>Setting::get('institution_name','جامعة المستقبل'),'email'=>Setting::get('institution_email','library@future.edu.ye'),
      'phone'=>Setting::get('institution_phone','+967 771 403 892'),'address'=>Setting::get('institution_address',''),
      'website'=>Setting::get('institution_website',''),'timezone'=>Setting::get('timezone','Asia/Aden'),
      'currency'=>Setting::get('currency','ريال')],
    'policies'=>LoanPolicy::orderBy('id')->get(),
+   'breakdown'=>SweepService::suspendedBreakdown(),
    'optionLists'=>collect(OptionItem::LISTS)->map(fn($v,$k)=>['label'=>$v[0],'used_in'=>$v[1],
      'items'=>OptionItem::where('list_key',$k)->orderBy('sort_order')->get()]),
-   'roles'=>Role::withCount('users')->orderByDesc('level')->get(),
+   'roles'=>Role::withCount('users')->orderBy('id')->get(),
    'bookFields'=>CustomField::where('user_type','book')->orderBy('sort_order')->get(),
    'labelCfg'=>[
      'width'=>(int)Setting::get('label_width_mm',60),
@@ -33,6 +40,18 @@ class SettingsController extends Controller {
    'labels_per_row'=>['required','integer','min:1','max:6'],
    'labels_per_page'=>['required','integer','min:1','max:60'],
   ]);
+  $gap=3;
+  $maxW=194; // A4 width (210mm) - 2 * 8mm margin
+  $maxH=281; // A4 height (297mm) - 2 * 8mm margin
+  $reqW=$d['label_width_mm']*$d['labels_per_row'] + max(0,$d['labels_per_row']-1)*$gap;
+  if($reqW>$maxW){
+    throw ValidationException::withMessages(['label_width_mm'=>"العرض الإجمالي للصف ({$reqW} مم) يتجاوز عرض الطباعة المتاح على ورق A4 ({$maxW} مم). قلّل عرض الملصق أو عدد الملصقات في الصف."]);
+  }
+  $rows=(int)ceil($d['labels_per_page']/$d['labels_per_row']);
+  $reqH=$d['label_height_mm']*$rows + max(0,$rows-1)*$gap;
+  if($reqH>$maxH){
+    throw ValidationException::withMessages(['labels_per_page'=>"الارتفاع الإجمالي للصفحة ({$rows} صفوف = {$reqH} مم) يتجاوز ارتفاع الطباعة المتاح على ورق A4 ({$maxH} مم). قلّل ارتفاع الملصق أو عدد الملصقات في الصفحة."]);
+  }
   foreach($d as $k=>$v) Setting::set($k,(string)$v);
   AuditLog::record('settings.labels_updated',null,$d);
   return back()->with('success','حُفظت إعدادات مقاس الملصق وعدد الملصقات في الصفحة.');
@@ -59,7 +78,25 @@ class SettingsController extends Controller {
   $val=trim($d['value']);
   if(OptionItem::where('list_key',$item->list_key)->where('value',$val)->where('id','!=',$item->id)->exists())
     return back()->withErrors(['value'=>'هذا العنصر موجود بالفعل في القائمة.']);
-  $item->update(['value'=>$val]); return back()->with('success','أُعيدت تسمية العنصر.');
+  $old=$item->value;
+  DB::transaction(function() use($item,$old,$val){
+    $item->update(['value'=>$val]);
+    if($old!==$val){
+      if($item->list_key==='subjects'){
+        User::where('user_type','doctor')->whereNotNull('subjects')->get()->each(function(User $doc) use($old,$val){
+          $subs=$doc->subjects??[];
+          if(in_array($old,$subs,true)){
+            $updated=array_values(array_unique(array_map(fn($s)=>$s===$old?$val:$s,$subs)));
+            $doc->update(['subjects'=>$updated]);
+          }
+        });
+      } elseif($item->list_key==='acq_sources'){
+        Title::where('acq_source',$old)->update(['acq_source'=>$val]);
+      }
+    }
+    AuditLog::record('option.renamed',$item,['list_key'=>$item->list_key,'old'=>$old,'new'=>$val]);
+  });
+  return back()->with('success','أُعيدت تسمية العنصر.');
  }
  public function deleteOption(OptionItem $item){ $this->superOnly(); $item->delete();
   return back()->with('success','حُذف العنصر من القائمة.'); }

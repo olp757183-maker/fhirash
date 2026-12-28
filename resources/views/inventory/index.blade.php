@@ -1,7 +1,7 @@
 @extends('layouts.app')@section('title','المخزون')@section('content')
 <div class="row"><div><h1>المخزون</h1><p class="sub">أرقام حية محسوبة من سجلات النسخ نفسها.</p></div>
 <div style="flex:0"><a class="btn ghost" href="{{ route('inventory.index') }}">تحديث</a>
-<a class="btn" href="{{ route('inventory.export') }}">تصدير CSV</a></div></div>
+<a class="btn" href="{{ route('inventory.export',request()->query()) }}">تصدير CSV</a></div></div>
 <div class="grid four">
 <div class="card"><div class="stat">{{ $total }}</div><div class="muted">إجمالي النسخ</div></div>
 <div class="card"><div class="stat" style="color:#047857">{{ $byStatus['available']??0 }}</div><div class="muted">المتاحة على الرفوف</div></div>
@@ -32,6 +32,6 @@
 @foreach($copies as $c)<tr><td style="white-space:normal">{{ $c->title?->title }}</td><td class="mono" dir="ltr">{{ $c->barcode }}</td>
 <td>{{ $c->title?->category?->name_ar }}</td><td>{{ $c->shelf }}</td>
 <td><span class="badge {{ ['available'=>'b-green','loaned'=>'b-sky','reserved'=>'b-violet','damaged'=>'b-red','lost'=>'b-slate','processing'=>'b-amber','written_off'=>'b-slate'][$c->status]??'' }}">{{ $c->statusLabel() }}</span></td>
-<td>@if($c->activeLoan){{ $c->activeLoan->user?->name }} — {{ $c->activeLoan->due_at?->toDateString() }}@else—@endif</td></tr>@endforeach
+<td>@if($c->activeLoan)@if($canSeeBorrower){{ $c->activeLoan->user?->name }} — @endif{{ $c->activeLoan->due_at?->toDateString() }}@else—@endif</td></tr>@endforeach
 </table></div>{{ $copies->links() }}</div>
 @endsection

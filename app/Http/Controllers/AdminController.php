@@ -28,19 +28,19 @@ class AdminController extends Controller {
    abort_unless(auth()->user()->hasModule($module),403);
    return redirect()->route($m['route']);
  }
- public function roles(){ $this->superOnly(); return view('roles.index',['roles'=>Role::withCount('users')->orderByDesc('level')->get()]); }
+ public function roles(){ $this->superOnly(); return view('roles.index',['roles'=>Role::withCount('users')->orderBy('id')->get()]); }
  public function storeRole(Request $request){
    $this->superOnly();
-   $data=$request->validate(['name'=>['required','string','max:100'],'level'=>['required','integer','min:0','max:99'],
+   $data=$request->validate(['name'=>['required','string','max:100'],
      'permissions'=>['nullable','array'],'permissions.*'=>[Rule::in(array_keys(Role::PERMISSIONS))],
      'policy_template'=>['nullable',Rule::in(['student','doctor','staff'])],
      'max_books'=>['nullable','integer','min:0'],'loan_days'=>['nullable','integer','min:1'],
      'renewals'=>['nullable','integer','min:0'],'grace_days'=>['nullable','integer','min:0'],'daily_fine'=>['nullable','integer','min:0']]);
-   // Custom role never above creator (Super Admin=100, cap 99) and never gets roles/settings modules.
+   // Custom role permissions-only (never gets roles/settings modules); internal level column fixed at 10.
    // Zero-module roles are allowed (catalogue + own profile only).
    $baseSlug=Str::slug($data['name']) ?: 'role';
    do { $slug=$baseSlug.'-'.Str::lower(Str::random(4)); } while(Role::withTrashed()->where('slug',$slug)->exists());
-   $role=Role::create(['name'=>$data['name'],'slug'=>$slug,'level'=>min($data['level'],auth()->user()->level()-1),'permissions'=>array_values($data['permissions']??[]),'created_by'=>auth()->id()]);
+   $role=Role::create(['name'=>$data['name'],'slug'=>$slug,'level'=>10,'permissions'=>array_values($data['permissions']??[]),'created_by'=>auth()->id()]);
    // HYBRID: template copied + edited at creation, then independent.
    LoanPolicy::ensureDefaults();
    $data['policy_template']=$data['policy_template']??'staff';
@@ -76,9 +76,12 @@ class AdminController extends Controller {
    return back()->with('success','تم حفظ الإعدادات.');
  }
  public function audit(Request $request){ abort_unless(auth()->user()->hasModule('activity-log'),403);
+   $term=trim((string)$request->q);
    $logs=AuditLog::with('actor')
-     ->when($request->q,fn($q)=>$q->where(fn($w)=>$w->where('action','like',"%{$request->q}%")
-       ->orWhereHas('actor',fn($a)=>$a->where('name','like',"%{$request->q}%"))))
+     ->when($term!=='',fn($q)=>$q->where(function($w) use($term){
+       \App\Support\Search::whereLike($w,'action',$term);
+       $w->orWhereHas('actor',fn($a)=>\App\Support\Search::whereLike($a,'name',$term));
+     }))
      ->when($request->action,fn($q)=>$q->where('action',$request->action))
      ->when($request->actor_id,fn($q)=>$q->where('actor_id',$request->actor_id))
      ->latest()->paginate(30)->withQueryString();
@@ -88,10 +91,9 @@ class AdminController extends Controller {
  }
  public function updateRole(Request $request, Role $role){
    $this->superOnly();
-   $data=$request->validate(['name'=>['required','string','max:100'],'level'=>['required','integer','min:0','max:99'],
+   $data=$request->validate(['name'=>['required','string','max:100'],
      'permissions'=>['nullable','array'],'permissions.*'=>[Rule::in(array_keys(Role::PERMISSIONS))]]);
-   $role->update(['name'=>$data['name'],'level'=>min($data['level'],auth()->user()->level()-1),
-     'permissions'=>array_values($data['permissions']??[])]);
+   $role->update(['name'=>$data['name'],'permissions'=>array_values($data['permissions']??[])]);
    LoanPolicy::where('holder_key','role:'.$role->id)->update(['label'=>$role->name]);
    AuditLog::record('role.updated',$role,['permissions'=>$role->permissions]);
    return back()->with('success','حُفظت تعديلات الدور المخصص.');

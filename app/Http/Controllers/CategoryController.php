@@ -6,8 +6,12 @@ class CategoryController extends Controller {
  private function staff(){ abort_unless(auth()->user()->isStaff()||auth()->user()->hasPermission('categories.manage'),403); }
  public function index(Request $request){
   abort_unless(auth()->user()->hasModule('categories'),403);
-  $cats=Category::withCount('titles')->when($request->q,fn($q)=>$q->where(fn($w)=>$w->where('name_ar','like',"%{$request->q}%")
-    ->orWhere('name_en','like',"%{$request->q}%")->orWhere('dewey','like',"%{$request->q}%")))->orderBy('dewey')->get();
+  $term=trim((string)$request->q);
+  $cats=Category::withCount('titles')->when($term!=='',fn($q)=>$q->where(function($w) use($term){
+    \App\Support\Search::whereLike($w,'name_ar',$term);
+    \App\Support\Search::orWhereLike($w,'name_en',$term);
+    \App\Support\Search::orWhereLike($w,'dewey',$term);
+  }))->orderBy('dewey')->get();
   foreach($cats as $c) $c->copies_count=$c->copiesCount();
   return view('categories.index',['categories'=>$cats,'staff'=>auth()->user()->isStaff()||auth()->user()->hasPermission('categories.manage')]);
  }

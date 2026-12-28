@@ -65,7 +65,8 @@ class User extends Authenticatable {
  public function homeRoute(): string { return $this->hasModule('dashboard') ? 'dashboard' : ($this->user_type==='doctor' ? 'teacher.home' : 'catalogue.index'); }
  public function canCreateType(string $type): bool {
    if($this->isSuperAdmin()) return true;
-   if($this->user_type==='librarian') return in_array($type,['student','doctor'],true);
+   if($this->user_type==='librarian' || $this->hasPermission('accounts.create_student_doctor'))
+     return in_array($type,['student','doctor'],true);
    return false;
  }
 }

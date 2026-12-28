@@ -7,7 +7,8 @@
 <div style="flex:0"><button class="btn secondary">بحث</button></div></form>
 <div class="cats-grid" style="margin-top:1rem">
 @forelse($titles as $t)<div class="card">
-@if($t->cover_image)<img src="{{ route('books.cover',$t) }}" alt="{{ $t->title }}" class="cover cover-lg" style="object-fit:cover">@else<span class="cover cover-lg">{{ mb_substr($t->title,0,2) }}</span>@endif
+@php($canShowCover = $t->cover_image && (!$t->internal_only || $member->isStaff() || $member->hasPermission('books.manage') || $member->hasModule('books')))
+@if($canShowCover)<img src="{{ route('books.cover',$t) }}" alt="{{ $t->title }}" class="cover cover-lg" style="object-fit:cover">@else<span class="cover cover-lg">{{ mb_substr($t->title,0,2) }}</span>@endif
 <h2>{{ $t->title }}</h2><p class="muted">{{ $t->author }} — {{ $t->category?->name_ar }}</p>
 <p><span class="badge b-green">{{ $t->statusLabel() }}</span>
 @if($t->internal_only)<span class="badge b-amber">داخلي فقط</span>@endif

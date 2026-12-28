@@ -7,10 +7,11 @@
 <form method="get" class="row"><input type="hidden" name="tab" value="{{ $tab }}">
 <div><input name="q" value="{{ request('q') }}" placeholder="بحث باسم الطالب أو عنوان الكتاب…"></div>
 <div style="flex:0"><button class="btn secondary">بحث</button></div></form>
+@php($canSeeBorrower=$staff||auth()->user()->hasPermission('loans.manage'))
 @if($tab==='damage')
 <div class="card tbl-wrap"><table style="min-width:900px"><tr><th>الطالب</th><th>الكتاب</th><th>الحالة</th><th>التاريخ</th>
 <th>المستحق</th><th>المعالجة</th><th>إجراءات</th></tr>
-@forelse($damages as $d)<tr><td>{{ $d->user?->name }}</td>
+@forelse($damages as $d)<tr><td>{{ $canSeeBorrower ? ($d->user?->name ?? '—') : '—' }}</td>
 <td style="white-space:normal">{{ $d->title?->title }}<br><span class="muted mono" dir="ltr">النسخة: {{ $d->copy?->barcode }}</span></td>
 <td><span class="badge {{ $d->kind==='damaged'?'b-red':'b-slate' }}">{{ $d->kind==='damaged'?'تالف':'مفقود' }}</span></td>
 <td>{{ $d->created_at->toDateString() }}</td>
@@ -44,7 +45,7 @@
 @empty<tr><td colspan="7">لا إهلاكات.</td></tr>@endforelse</table>{{ $writeOffs->links() }}</div>
 @else
 <div class="card tbl-wrap"><table style="min-width:760px"><tr><th>الطالب</th><th>الكتاب</th><th>موعد الإرجاع</th><th>أيام التأخير</th><th>مستحق التأخير المتوقع</th></tr>
-@forelse($overdue as $l)<tr><td>{{ $l->user?->name }}</td><td style="white-space:normal">{{ $l->title?->title }}</td>
+@forelse($overdue as $l)<tr><td>{{ $canSeeBorrower ? ($l->user?->name ?? '—') : '—' }}</td><td style="white-space:normal">{{ $l->title?->title }}</td>
 <td>{{ $l->due_at?->toDateString() }}</td><td><span class="badge b-red">{{ $l->effectiveOverdueDays() }} يومًا</span></td>
 <td>{{ number_format($l->accruedFine()) }} ريال</td></tr>
 @empty<tr><td colspan="5">لا متأخرات حالية.</td></tr>@endforelse</table></div>

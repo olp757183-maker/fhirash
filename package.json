@@ -1,5 +1,7 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
+    "name": "fihristak",
+    "version": "1.0.0",
     "private": true,
     "type": "module",
     "scripts": {
@@ -15,9 +17,5 @@
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.1"
-    },
-    "dependencies": {
-        "@ericblade/quagga2": "^1.14.1",
-        "@zxing/library": "^0.23.0"
     }
 }

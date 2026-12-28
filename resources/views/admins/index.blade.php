@@ -32,5 +32,5 @@ onsubmit="return confirm('{{ $a->status==='active'?'تعطيل':'تفعيل' }} 
 <p class="sub">منشئ الأدوار الكامل في <a href="{{ route('settings.index',['tab'=>'roles']) }}">الإعدادات — منشئ الأدوار</a>
 أو <a href="{{ route('roles.index') }}">شاشة الأدوار</a>.</p>
 @foreach($roles as $r)<div class="drow"><span>{{ $r->name }} <span class="badge" style="background:#fef9c3;color:#854d0e">دور مخصص</span></span>
-<span class="muted">{{ $r->users_count }} حساب — مستوى {{ $r->level }}</span></div>@endforeach</div>
+<span class="muted">{{ $r->users_count }} حساب — {{ count($r->permissions??[]) }} صلاحية</span></div>@endforeach</div>
 @endsection

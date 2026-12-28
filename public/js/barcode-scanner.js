@@ -1,3 +1,10 @@
+/**
+ * Fihristak unified offline barcode scanner (Code 128-B).
+ * Single canonical runtime asset source in public/js/:
+ *   1. Native BarcodeDetector (when available)
+ *   2. public/js/zxing.min.js (primary JS decoder)
+ *   3. public/js/quagga.min.js (fallback JS decoder)
+ */
 (function () {
   'use strict';
 
@@ -9,6 +16,7 @@
   let libsPromise = null;
   let activeOpts = null;
   let scanCompleted = false;
+  let pendingCode = null;
   let streamToken = 0;
 
   let zxingReader = null;
@@ -371,8 +379,29 @@
     }
   }
 
-  function finishScan(code) {
-    if (scanCompleted) return;
+  async function lookupBarcodeInfo(code) {
+    const meta = document.querySelector('meta[name="barcode-lookup-url"]');
+    const url = meta ? meta.getAttribute('content') : '';
+    if (!url) return null;
+    try {
+      const res = await fetch(url + '?code=' + encodeURIComponent(code), {
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (err) {
+      console.error('[FihristakScanner][Lookup]', err);
+      return null;
+    }
+  }
+
+  function hideConfirmBox() {
+    pendingCode = null;
+    const box = document.getElementById('camConfirmBox');
+    if (box) box.style.display = 'none';
+  }
+
+  function applyScannedCode(code) {
     const opts = activeOpts;
     if (!opts) return;
     const target = document.getElementById(opts.inputId);
@@ -381,8 +410,6 @@
       return;
     }
 
-    scanCompleted = true;
-    playBeep();
     close();
 
     target.value = code;
@@ -414,6 +441,68 @@
     if (nextEl) nextEl.focus(); else target.focus();
   }
 
+  async function finishScan(code) {
+    if (scanCompleted) return;
+    const opts = activeOpts;
+    if (!opts) return;
+    const target = document.getElementById(opts.inputId);
+    if (!target) {
+      close();
+      return;
+    }
+
+    scanCompleted = true;
+    playBeep();
+    stopStream();
+
+    const box = document.getElementById('camConfirmBox');
+    const titleEl = document.getElementById('camBookTitle');
+    const codeEl = document.getElementById('camBookCode');
+    const statusEl = document.getElementById('camBookStatus');
+    const confirmBtn = document.getElementById('camConfirmBtn');
+
+    if (!box || !titleEl || !codeEl || !statusEl) {
+      applyScannedCode(code);
+      return;
+    }
+
+    pendingCode = code;
+    titleEl.textContent = 'جارٍ التحقق من عنوان الكتاب…';
+    codeEl.textContent = code;
+    statusEl.textContent = '—';
+    box.style.display = 'block';
+    setStatus('تمت قراءة الرمز. تأكد من عنوان الكتاب قبل الإرسال:', false);
+
+    const info = await lookupBarcodeInfo(code);
+    if (pendingCode !== code) return;
+
+    if (info && info.found) {
+      titleEl.textContent = info.title + (info.internal_only ? ' (داخلي فقط)' : '');
+      codeEl.textContent = info.barcode || code;
+      statusEl.textContent = info.status_label || '—';
+    } else {
+      titleEl.textContent = (info && info.message) ? info.message : 'رمز غير مطابق لعنوان مسجّل';
+      codeEl.textContent = code;
+      statusEl.textContent = 'غير معروف';
+    }
+    if (confirmBtn) confirmBtn.focus();
+  }
+
+  function confirmPending() {
+    if (!pendingCode) return;
+    const code = pendingCode;
+    hideConfirmBox();
+    applyScannedCode(code);
+  }
+
+  function retryScan() {
+    scanCompleted = false;
+    hideConfirmBox();
+    const fileInput = document.getElementById('camFileInput');
+    if (fileInput) fileInput.value = '';
+    startCamera(null);
+  }
+
   function stopStream() {
     streamToken += 1;
     if (timer) {
@@ -431,6 +520,7 @@
 
   function close() {
     stopStream();
+    hideConfirmBox();
     activeOpts = null;
     const modal = document.getElementById('cameraModal');
     if (modal) modal.classList.remove('open');
@@ -570,6 +660,7 @@
     if (!modal || !target) return;
     if (fileInput) fileInput.value = '';
     scanCompleted = false;
+    hideConfirmBox();
     activeOpts = Object.assign({ inputId: inputId, nextId: nextId || null, autoSubmit: false }, opts || {});
     modal.classList.add('open');
     startCamera(null);
@@ -578,6 +669,8 @@
   window.FihristakScanner = {
     open: open,
     close: close,
+    confirmPending: confirmPending,
+    retryScan: retryScan,
     switchCamera: (deviceId) => startCamera(deviceId),
     decodeImageFile: decodeImageFile,
     decodeCanvas: decodeCanvas,

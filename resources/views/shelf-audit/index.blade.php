@@ -9,7 +9,7 @@
 <div><label>الرف *</label><select name="shelf" required><option value="كل الرفوف">كل الرفوف</option>
 @foreach($shelves as $s)<option>{{ $s }}</option>@endforeach</select></div>
 <div><button class="btn">بدء الجرد</button></div></div></form>
-<p class="muted">جرّب: الكلية / القسم «اللغات» والرف «D-3» — المتوقع 8 نسخ… امسح BC1009-01 ثم BC1009-02… وجرّب مسح BC1009 (باركود العنوان).</p></div>
+<p class="muted">اختر الكلية / القسم والرف لبدء جلسة الجرد؛ يتم المسح بباركود كل نسخة على حدة.</p></div>
 @else<div class="card">لا جلسة جرد جارية. إعداد الجلسات لأمين المكتبة ومدير النظام.</div>@endif
 @else
 <div class="card" style="border-color:var(--brand200)"><div class="row">

@@ -17,8 +17,7 @@ class AccountService {
    $type=$data['user_type'];
    if(!$actor->canCreateType($type)) throw ValidationException::withMessages(['user_type'=>'ليس لديك صلاحية إنشاء هذا النوع من الحسابات.']);
    if($type==='custom'){
-     $role=\App\Models\Role::findOrFail($data['role_id']);
-     if($role->level>$actor->level()) throw ValidationException::withMessages(['role_id'=>'لا يمكن منح دور أعلى من مستوى المنشئ.']);
+     \App\Models\Role::findOrFail($data['role_id']);
    }
    $temp=$this->temporaryPassword();
    $user=DB::transaction(function() use($actor,$data,$type,$temp){
@@ -59,7 +58,12 @@ class AccountService {
  }
  public function enable(User $target): void { $target->update(['status'=>'active']); AuditLog::record('account.enabled',$target); }
  public function deleteNeverUsed(User $target): void {
-   $used=$target->last_login_at!==null || $target->loans()->exists() || AuditLog::where('actor_id',$target->id)->exists();
+   $used=$target->last_login_at!==null
+     || $target->loans()->withTrashed()->exists()
+     || $target->loanRequests()->withTrashed()->exists()
+     || $target->dues()->withTrashed()->exists()
+     || $target->notifications()->exists()
+     || AuditLog::where('actor_id',$target->id)->exists();
    if($used) throw ValidationException::withMessages(['user'=>'الحذف متاح فقط لحساب خطأ لم يُستخدم أبدًا؛ عطّل الحساب بدلًا من ذلك.']);
    if($target->isSuperAdmin() && User::where('user_type','super_admin')->count()<=1)
      throw ValidationException::withMessages(['user'=>'لا يمكن حذف آخر مدير نظام.']);

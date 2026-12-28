@@ -9,10 +9,17 @@ class MemberController extends Controller {
   if(auth()->user()->user_type==='department_head') return redirect()->route('members.show',auth()->user());
   $this->manager();
   $summary=SweepService::summaryText($sweep->sweepAll());
+  $canSee=auth()->user()->canSeeContact();
+  $term=trim((string)$request->q);
   $members=User::with('role')
-   ->when($request->q,fn($q)=>$q->where(fn($w)=>$w->where('name','like',"%{$request->q}%")
-     ->orWhere('phone','like',"%{$request->q}%")->orWhere('academic_number','like',"%{$request->q}%")
-     ->when(auth()->user()->canSeeContact(),fn($x)=>$x->orWhere('email','like',"%{$request->q}%"))))
+   ->when($term!=='',fn($q)=>$q->where(function($w) use($term,$canSee){
+     \App\Support\Search::whereLike($w,'name',$term);
+     \App\Support\Search::orWhereLike($w,'academic_number',$term);
+     if($canSee){
+       \App\Support\Search::orWhereLike($w,'phone',$term);
+       \App\Support\Search::orWhereLike($w,'email',$term);
+     }
+   }))
    ->when($request->user_type,fn($q)=>$q->where('user_type',$request->user_type))
    ->when($request->holder,fn($q)=>$this->filterHolder($q,$request->holder))
    ->when($request->suspended,fn($q)=>$q->whereNotNull('suspended_at'))

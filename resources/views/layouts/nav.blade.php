@@ -8,8 +8,9 @@
 @endif
 @endforeach
 <a class="side-item {{ request()->routeIs('members.show')&&request()->route('user')?->id===$u->id?'active':'' }}" href="{{ route('members.show',$u) }}">ملفي</a>
+<a class="side-item {{ request()->routeIs('password.change')?'active':'' }}" href="{{ route('password.change') }}">تغيير كلمة المرور</a>
 @if($u->isSuperAdmin())<div class="side-group">إعدادات النظام</div>
-<a class="side-item" href="{{ route('policies.index') }}">سياسات الإعارة</a>
+<a class="side-item" href="{{ route('settings.index',['tab'=>'policy']) }}">سياسات الإعارة</a>
 <a class="side-item" href="{{ route('accounts.index') }}">الحسابات</a>@endif
 @if($u->user_type==='librarian')<div class="side-group">مكتب الإعارة</div>
 <a class="side-item" href="{{ route('accounts.index') }}">الحسابات</a>

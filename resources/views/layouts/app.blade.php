@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="js-base" content="{{ asset('js') }}">
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="js-base" content="{{ asset('js') }}">@auth<meta name="barcode-lookup-url" content="{{ route('books.lookup_barcode') }}">@endauth
 <title>@yield('title','فهرستك') — {{ \App\Models\Setting::institutionName() }}</title>
 <style>
 :root{--bg:#f9fafb;--surface:#fff;--surface2:#f4f8fc;--surface3:#eaf3fa;--border:#dee9f2;--border2:#bfd4e4;--text:#1f2937;--heading:#0a1f44;--muted:#5b6b7c;--faint:#8ca3b8;--hover:#f0f7fd;
@@ -103,64 +103,15 @@ details.mobile-nav summary{cursor:pointer;padding:.6rem 1rem;background:var(--su
 .cam-frame{position:absolute;inset:22% 10%;border:2px solid var(--acc400);border-radius:.5rem;box-shadow:0 0 0 9999px rgba(4,13,32,.35);pointer-events:none}
 .cam-frame::after{content:'';position:absolute;left:4%;right:4%;top:50%;height:2px;background:rgba(92,203,255,.75)}
 </style>
-<div id="cameraModal" class="app-modal-backdrop" onclick="if(event.target===this&&window.closeCameraScanner)closeCameraScanner()">
-  <div class="app-modal-window" style="max-width:34rem" role="dialog" aria-modal="true">
-    <div class="app-modal-bar">
-      <span>📷 مسح الباركود بالكاميرا</span>
-      <button type="button" class="btn small ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" onclick="if(window.closeCameraScanner)closeCameraScanner()">✕ إغلاق</button>
-    </div>
-    <div class="app-modal-body">
-      <div class="card" style="margin-bottom:0;text-align:center">
-        <select id="camSelect" style="display:none;margin-bottom:.6rem" onchange="if(window.FihristakScanner)FihristakScanner.switchCamera(this.value)"></select>
-        <div class="cam-stage">
-          <video id="camVideo" autoplay playsinline muted style="width:100%;max-height:18rem;display:block;object-fit:cover"></video>
-          <div class="cam-frame"></div>
-        </div>
-        <p id="camStatus" class="sub" style="margin:.75rem 0 0">وجّه الكاميرا نحو ملصق الباركود…</p>
-        <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap;margin-top:.75rem">
-          <label class="btn small secondary" style="margin:0;cursor:pointer">🖼️ اختيار صورة باركود
-            <input type="file" id="camFileInput" accept="image/*" hidden onchange="if(this.files[0]&&window.FihristakScanner)FihristakScanner.decodeImageFile(this.files[0])">
-          </label>
-          <button type="button" class="btn small ghost" onclick="if(window.closeCameraScanner)closeCameraScanner()">إلغاء</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-<script src="{{ asset('js/barcode-scanner.js') }}" defer></script>
 <script>if(localStorage.getItem('fihristak-dark')==='1')document.documentElement.classList.add('dark-pending');</script>
 </head><body>
-<div id="cameraModal" class="app-modal-backdrop" onclick="if(event.target===this&&window.closeCameraScanner)closeCameraScanner()">
-  <div class="app-modal-window" style="max-width:34rem" role="dialog" aria-modal="true">
-    <div class="app-modal-bar">
-      <span>📷 مسح الباركود بالكاميرا</span>
-      <button type="button" class="btn small ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" onclick="if(window.closeCameraScanner)closeCameraScanner()">✕ إغلاق</button>
-    </div>
-    <div class="app-modal-body">
-      <div class="card" style="margin-bottom:0;text-align:center">
-        <select id="camSelect" style="display:none;margin-bottom:.6rem" onchange="if(window.FihristakScanner)FihristakScanner.switchCamera(this.value)"></select>
-        <div class="cam-stage">
-          <video id="camVideo" autoplay playsinline muted style="width:100%;max-height:18rem;display:block;object-fit:cover"></video>
-          <div class="cam-frame"></div>
-        </div>
-        <p id="camStatus" class="sub" style="margin:.75rem 0 0">وجّه الكاميرا نحو ملصق الباركود…</p>
-        <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap;margin-top:.75rem">
-          <label class="btn small secondary" style="margin:0;cursor:pointer">🖼️ اختيار صورة باركود
-            <input type="file" id="camFileInput" accept="image/*" hidden onchange="if(this.files[0]&&window.FihristakScanner)FihristakScanner.decodeImageFile(this.files[0])">
-          </label>
-          <button type="button" class="btn small ghost" onclick="if(window.closeCameraScanner)closeCameraScanner()">إلغاء</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-<script src="{{ asset('js/barcode-scanner.js') }}" defer></script>
 <script>if(document.documentElement.classList.contains('dark-pending'))document.body.classList.add('dark');</script>
 <header class="topbar"><div class="topbar-in">
 <span class="logo-badge">ف</span><div><span class="brand">فهرستك</span><div class="inst">{{ \App\Models\Setting::institutionName() }} — المكتبة المركزية</div></div>
 @auth
+@php($notifCount = auth()->user()->notifications()->count())
 <span style="margin-inline-start:auto"></span>
-<button class="btn small ghost" style="color:#fff;border-color:var(--brand400)" onclick="alert('لا توجد إشعارات جديدة')" title="الإشعارات">🔔</button>
+<a class="btn small ghost" style="color:#fff;border-color:var(--brand400);text-decoration:none" href="{{ route('members.show', auth()->user()) }}#notifications" title="الإشعارات">🔔@if($notifCount > 0) <span class="badge b-sky">{{ $notifCount }}</span>@endif</a>
 <button class="btn small ghost" style="color:#fff;border-color:var(--brand400)" onclick="toggleDark()" title="الوضع الليلي/النهاري">🌙</button>
 <span class="badge">{{ auth()->user()->name }} — {{ auth()->user()->typeLabel() }}</span>
 <form method="post" action="{{ route('logout') }}">@csrf<button class="btn small danger">تسجيل الخروج</button></form>
@@ -203,6 +154,14 @@ details.mobile-nav summary{cursor:pointer;padding:.6rem 1rem;background:var(--su
           <div class="cam-frame"></div>
         </div>
         <p id="camStatus" class="sub" style="margin:.75rem 0 0">وجّه الكاميرا نحو ملصق الباركود…</p>
+        <div id="camConfirmBox" style="display:none;margin-top:.85rem;padding:.75rem;border:1px solid var(--border2);border-radius:.75rem;background:var(--surface2);text-align:right">
+          <div style="font-weight:800;color:var(--heading)" id="camBookTitle">—</div>
+          <div class="muted" style="margin-top:.25rem">الرمز: <span class="mono" dir="ltr" id="camBookCode">—</span> · الحالة: <strong id="camBookStatus">—</strong></div>
+          <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap;margin-top:.75rem">
+            <button type="button" id="camConfirmBtn" class="btn small green" onclick="if(window.FihristakScanner)FihristakScanner.confirmPending()">✓ تأكيد</button>
+            <button type="button" id="camRetryBtn" class="btn small secondary" onclick="if(window.FihristakScanner)FihristakScanner.retryScan()">↻ إعادة المسح</button>
+          </div>
+        </div>
         <div style="display:flex;gap:.5rem;justify-content:center;flex-wrap:wrap;margin-top:.75rem">
           <label class="btn small secondary" style="margin:0;cursor:pointer">🖼️ اختيار صورة باركود
             <input type="file" id="camFileInput" accept="image/*" hidden onchange="if(this.files[0]&&window.FihristakScanner)FihristakScanner.decodeImageFile(this.files[0])">
@@ -251,10 +210,33 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'){
     const inp=e.target.closest('input[data-barcode-input]');
     if(inp){
-      e.preventDefault();
-      const nextId=inp.dataset.barcodeNext;
-      const nextEl=nextId ? document.getElementById(nextId) : null;
-      if(nextEl) nextEl.focus();
+      const val=(inp.value||'').trim();
+      if(inp.dataset.barcodeAutosubmit==='false'){
+        e.preventDefault();
+        const nextId=inp.dataset.barcodeNext;
+        const nextEl=nextId ? document.getElementById(nextId) : null;
+        if(nextEl) nextEl.focus();
+        return;
+      }
+      if(inp.id==='directBarcodeInput'){
+        const memberId=document.getElementById('directMemberId');
+        if(memberId && !memberId.value){
+          e.preventDefault();
+          const hint=document.getElementById('directScanHint');
+          if(hint && val){
+            hint.textContent='✓ تمت قراءة الباركود ('+val+') — اختر المستفيد ثم اضغط تسليم';
+            hint.style.display='block';
+          }
+          const searchEl=document.getElementById('directMemberSearch');
+          if(searchEl) searchEl.focus();
+          return;
+        }
+      }
+      if(val && inp.form){
+        e.preventDefault();
+        if(typeof inp.form.requestSubmit==='function') inp.form.requestSubmit();
+        else inp.form.submit();
+      }
     }
   }
 });

@@ -54,6 +54,6 @@
 <form method="post" action="{{ route('dues.reverse',$d) }}">@csrf<input name="reason" placeholder="سبب العكس (إلزامي)" required>
 <button class="btn small danger">عكس بقيد</button></form>@endif</td></tr>@endforeach</table></div>
 
-<div class="card"><h2>الإشعارات</h2>@foreach($notifications as $n)<p><strong>{{ $n->title }}</strong> — {{ $n->body }} <span class="muted">{{ $n->created_at }}</span></p>@endforeach</div>
+<div class="card" id="notifications"><h2>الإشعارات</h2>@forelse($notifications as $n)<p><strong>{{ $n->title }}</strong> — {{ $n->body }} <span class="muted">{{ $n->created_at }}</span></p>@empty<p class="muted">لا توجد إشعارات.</p>@endforelse</div>
 <div class="card"><h2>النشاط</h2>@foreach($activity as $a)<p>{{ $a->action }} <span class="muted">{{ $a->created_at }}</span></p>@endforeach</div>
 @endsection

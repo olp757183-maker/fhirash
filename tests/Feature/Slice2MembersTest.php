@@ -273,9 +273,11 @@ class Slice2MembersTest extends TestCase {
    $this->assertDatabaseHas('titles',['title'=>'أساسيات التشريح البشري']);
    $this->post('/login',['email'=>'librarian@demo.fihristak','password'=>'Lib12345'])->assertRedirect(route('dashboard'));
    $this->get('/members')->assertOk()->assertSee('المستخدمون');
-   $this->get('/policies')->assertForbidden(); // librarian cannot edit policies
+   $this->get('/policies')->assertNotFound(); // standalone /policies removed
+   $this->get('/settings?tab=policy')->assertForbidden(); // librarian cannot edit policies
    auth()->logout();
    $this->post('/login',['email'=>'admin@demo.fihristak','password'=>'Admin1234'])->assertRedirect(route('dashboard'));
-   $this->get('/policies')->assertOk()->assertSee('سياسات الإعارة');
+   $this->get('/policies')->assertNotFound();
+   $this->get('/settings?tab=policy')->assertOk()->assertSee('سياسة الاستعارة');
  }
 }

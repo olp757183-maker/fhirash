@@ -9,11 +9,14 @@ class AdminsController extends Controller {
  public function index(){ $this->superOnly();
   $admins=User::whereIn('user_type',['super_admin','librarian'])->orWhereNotNull('admin_role_label')
     ->orderBy('created_at')->get();
-  return view('admins.index',['admins'=>$admins,'roles'=>Role::withCount('users')->orderByDesc('level')->get()]);
+  return view('admins.index',['admins'=>$admins,'roles'=>Role::withCount('users')->orderBy('id')->get()]);
  }
  public function store(Request $request, AccountService $accounts){ $this->superOnly();
   if($request->filled('email')) $request->merge(['email'=>mb_strtolower(trim((string)$request->input('email')))]);
-  $d=$request->validate(['name'=>['required','string','max:255'],'email'=>['required','email','unique:users,email'],
+  $d=$request->validate(['name'=>['required','string','max:255'],'email'=>['required','email','unique:users,email',function($attr,$val,$fail){
+    if(User::withTrashed()->whereRaw('LOWER(email) = ?',[mb_strtolower(trim((string)$val))])->exists())
+      $fail('البريد الإلكتروني مسجّل بالفعل.');
+  }],
    'phone'=>['required','string','max:30'],'admin_role_label'=>['required',Rule::in(['Super Admin','أمين مكتبة','أدمن دولي','حساب المفقودات'])]]);
   $type=$d['admin_role_label']==='Super Admin'?'super_admin':'librarian';
   $result=$accounts->create(auth()->user(),['user_type'=>$type,'name'=>$d['name'],'email'=>$d['email'],'phone'=>$d['phone']]);

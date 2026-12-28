@@ -1,8 +1,10 @@
 @extends('layouts.app')@section('title',$user->name)@section('content')
 <div class="card"><h1>{{ $user->name }} <span class="badge">{{ $user->typeLabel() }}</span></h1>
 <table>
+@if(auth()->user()->canSeeContact()||auth()->id()===$user->id)
 <tr><th>البريد</th><td dir="ltr">{{ $user->email }}</td></tr>
 <tr><th>الهاتف</th><td dir="ltr">{{ $user->phone }}</td></tr>
+@endif
 @if($user->academic_number)<tr><th>الرقم الأكاديمي</th><td>{{ $user->academic_number }}</td></tr>@endif
 @if($user->department)<tr><th>القسم</th><td>{{ $user->department }}</td></tr>@endif
 @if($user->specialization)<tr><th>التخصص</th><td>{{ $user->specialization }}</td></tr>@endif

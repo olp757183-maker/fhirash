@@ -16,9 +16,9 @@
 </div><p><button class="btn">حفظ البيانات</button></p></form>
 <p class="muted">الوضع الليلي: زر القمر في الشريط العلوي (كما في النموذج) ويُحفظ في متصفحك.</p></div>
 @elseif($tab==='policy')
-<div class="card" style="max-width:42rem"><h2>سياسة الاستعارة</h2>
-<p class="sub">السياسات بحسب نوع العضو (قرار لاحق تجاوز سياسة النموذج الموحّدة) وتطبق على الإعارات الجديدة فقط؛
-الإعارات القائمة تحتفظ بشروطها المنسوخة. التحرير الكامل مع العتبات في <a href="{{ route('policies.index') }}">شاشة سياسات الإعارة</a>.</p>
+<div class="card" style="max-width:48rem"><h2>سياسة الاستعارة — كل حاملي السياسة</h2>
+<p class="sub">تطبق على الإعارات الجديدة فقط؛ الإعارات القائمة تحتفظ بشروطها المنسوخة. إطفاء مفتاح إيقاف لا يرفع إيقافًا قائمًا؛ الرفع قرار بشري موثق.</p>
+<p class="muted">الموقوفون الآن: {{ $breakdown['total'] }} فريدًا (مستحقات فقط {{ $breakdown['dues'] }}، تأخير فقط {{ $breakdown['overdue'] }}، كلاهما {{ $breakdown['both'] }}، يدوي {{ $breakdown['manual'] }})</p>
 @foreach($policies as $p)<form method="post" action="{{ route('policies.update',$p) }}">@csrf
 <h3>{{ $p->label }} <span class="muted mono" dir="ltr">({{ $p->holder_key }})</span></h3><div class="grid3">
 <div><label>مدة الاستعارة (يوم) *</label><input type="number" name="loan_days" min="1" required value="{{ $p->loan_days }}"></div>
@@ -65,7 +65,7 @@ onsubmit="return confirm('حذف «{{ $item->value }}» من القائمة؟')"
 </div>
 @elseif($tab==='roles')
 <div class="card"><h2>منشئ الأدوار</h2>
-<p class="sub">الأدوار المخصصة لا تصل أبدًا إلى وحدتي المسؤولين والإعدادات، ولا تتجاوز مستوى منشئها،
+<p class="sub">الأدوار المخصصة لا تصل أبدًا إلى وحدتي المسؤولين والإعدادات، وتعتمد على الصلاحيات الممنوحة فقط،
 وسياسة إعارتها قالب يُنسخ ويُحرَّر عند الإنشاء ثم يستقل (الهجين).</p>
 <div class="cats-grid">
 @foreach(['Super Admin'=>'صلاحية كاملة على المؤسسة كلها','أمين مكتبة'=>'الكتب والاستعارات والمستخدمون في المكتبة المركزية',
@@ -73,12 +73,11 @@ onsubmit="return confirm('حذف «{{ $item->value }}» من القائمة؟')"
 <div class="card"><strong>{{ $n }}</strong> <span class="badge">دور نظامي — للعرض فقط</span><p class="muted">{{ $d }}</p></div>@endforeach
 @foreach($roles as $r)<div class="card"><strong>{{ $r->name }}</strong>
 <span class="badge" style="background:#fef9c3;color:#854d0e">دور مخصص</span>
-<p class="muted">مستوى {{ $r->level }} — {{ $r->users_count }} حساب — {{ count($r->permissions??[]) }} صلاحية</p>
+<p class="muted">{{ $r->users_count }} حساب — {{ count($r->permissions??[]) }} صلاحية</p>
 <p>{{ collect($r->permissions??[])->map(fn($p)=>\App\Models\Role::PERMISSIONS[$p]??$p)->implode('، ') }}</p>
 <details><summary class="btn small secondary">تحرير</summary>
 <form method="post" action="{{ route('roles.update',$r) }}">@csrf
 <label>اسم الدور *</label><input name="name" required value="{{ $r->name }}">
-<label>المستوى (0–99)</label><input type="number" name="level" min="0" max="99" required value="{{ $r->level }}">
 <label>الصلاحيات — الوحدات المرئية لهذا الدور</label>
 @foreach(\App\Models\Role::PERMISSIONS as $k=>$v)<label style="font-weight:400">
 <input type="checkbox" name="permissions[]" value="{{ $k }}" style="width:auto" @checked(in_array($k,$r->permissions??[]))> {{ $v }}</label>@endforeach

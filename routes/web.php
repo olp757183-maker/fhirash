@@ -47,7 +47,6 @@ Route::middleware(['auth','account.usable'])->group(function(){
   Route::get('/members/{user}',[MemberController::class,'show'])->name('members.show');
   Route::post('/members/{user}/suspend',[MemberController::class,'suspend'])->name('members.suspend');
   Route::post('/members/{user}/lift-suspension',[MemberController::class,'lift'])->name('members.lift');
-  Route::get('/policies',[PolicyController::class,'index'])->name('policies.index');
   Route::post('/policies/{policy}',[PolicyController::class,'update'])->name('policies.update');
   Route::post('/members/{user}/dues',[DueController::class,'store'])->name('dues.store');
   Route::post('/dues/{due}/settle',[DueController::class,'settle'])->name('dues.settle');
@@ -60,6 +59,10 @@ Route::middleware(['auth','account.usable'])->group(function(){
   Route::post('/books/fields',[BookController::class,'storeField'])->name('books.fields.store');
   Route::delete('/books/fields/{field}',[BookController::class,'destroyField'])->name('books.fields.destroy');
   Route::get('/books/labels',[BookController::class,'printLabels'])->name('books.labels');
+  Route::get('/books/export',[BookController::class,'bulkExport'])->name('books.export');
+  Route::get('/books/bulk-delete',[BookController::class,'confirmBulkDelete'])->name('books.bulk_delete.confirm');
+  Route::post('/books/bulk-delete',[BookController::class,'bulkDestroy'])->name('books.bulk_delete');
+  Route::get('/books/lookup-barcode',[BookController::class,'lookupBarcode'])->name('books.lookup_barcode');
   Route::get('/books/{title}',[BookController::class,'show'])->name('books.show');
   Route::get('/books/{title}/cover',[BookController::class,'cover'])->name('books.cover');
   Route::get('/books/{title}/edit',[BookController::class,'edit'])->name('books.edit');
@@ -86,6 +89,7 @@ Route::middleware(['auth','account.usable'])->group(function(){
   Route::post('/catalogue/{title}/request',[LoanController::class,'requestTitle'])->name('loans.request');
   Route::get('/my-loans',[LoanController::class,'myLoans'])->name('loans.mine');
   Route::get('/loan-requests',[LoanController::class,'requests'])->name('loans.requests');
+  Route::get('/loans/members-search',[LoanController::class,'membersSearch'])->name('loans.members_search');
   Route::post('/loan-requests/{loanRequest}/approve',[LoanController::class,'approve'])->name('loans.approve');
   Route::post('/loan-requests/{loanRequest}/reject',[LoanController::class,'reject'])->name('loans.reject');
   Route::post('/loan-requests/{loanRequest}/pickup',[LoanController::class,'pickup'])->name('loans.pickup');

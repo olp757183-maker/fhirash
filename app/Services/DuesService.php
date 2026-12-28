@@ -1,6 +1,7 @@
 <?php
 namespace App\Services;
 use App\Models\{AuditLog,Due,MemberNotification,User};
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 class DuesService {
  public function __construct(private SuspensionService $suspension){}
@@ -36,19 +37,22 @@ class DuesService {
  /** Reversal by counter-entry with mandatory reason; never silent delete. */
  public function reverse(User $actor, Due $due, string $reason): Due {
   if(trim($reason)==='') throw ValidationException::withMessages(['reason'=>'سبب العكس إلزامي.']);
-  if($due->type==='reversal' || $due->status==='reversed')
-    throw ValidationException::withMessages(['due'=>'لا يمكن عكس هذا القيد.']);
-  if($due->status==='settled' && !$actor->isSuperAdmin())
-    throw ValidationException::withMessages(['due'=>'المستحق المسوّى لا يعكسه إلا مدير النظام؛ تسوية المكتب نهائية.']);
-  if($due->status==='open' && $due->type==='manual' && $due->created_by!==$actor->id && !$actor->isSuperAdmin())
-    throw ValidationException::withMessages(['due'=>'المستحق اليدوي غير المسوّى يعكسه منشئه أو مدير النظام.']);
-  $entry=Due::create(['user_id'=>$due->user_id,'loan_id'=>$due->loan_id,'type'=>'reversal','amount'=>-$due->amount,
-    'status'=>'settled','reason'=>'عكس: '.$reason,'created_by'=>$actor->id,'reversal_of_id'=>$due->id,
-    'settled_by'=>$actor->id,'settled_at'=>now()]);
-  $member=$due->user()->withTrashed()->first();
-  $due->update(['status'=>'reversed','reversed_by'=>$actor->id,'reversed_at'=>now(),'reversal_reason'=>$reason]);
-  AuditLog::record('due.reversed',$due,['member'=>$member?->email,'amount'=>$due->amount,'reason'=>$reason,'counter_entry'=>$entry->id]);
-  if($member && !$member->trashed()) $this->suspension->maybeAutoLift($member->fresh());
-  return $entry;
+  return DB::transaction(function() use($actor,$due,$reason){
+   $due=Due::whereKey($due->id)->lockForUpdate()->firstOrFail();
+   if($due->type==='reversal' || $due->status==='reversed' || Due::where('reversal_of_id',$due->id)->exists())
+     throw ValidationException::withMessages(['due'=>'لا يمكن عكس هذا القيد.']);
+   if(in_array($due->status,['settled','waived','repair'],true) && !$actor->isSuperAdmin())
+     throw ValidationException::withMessages(['due'=>'المستحق المسوّى لا يعكسه إلا مدير النظام؛ تسوية المكتب نهائية.']);
+   if($due->status==='open' && $due->created_by!==$actor->id && !$actor->isSuperAdmin())
+     throw ValidationException::withMessages(['due'=>'المستحق غير المسوّى يعكسه منشئه أو مدير النظام.']);
+   $entry=Due::create(['user_id'=>$due->user_id,'loan_id'=>$due->loan_id,'title_id'=>$due->title_id,'type'=>'reversal','amount'=>-$due->amount,
+     'status'=>'settled','reason'=>'عكس: '.$reason,'created_by'=>$actor->id,'reversal_of_id'=>$due->id,
+     'settled_by'=>$actor->id,'settled_at'=>now()]);
+   $member=$due->user()->withTrashed()->first();
+   $due->update(['status'=>'reversed','reversed_by'=>$actor->id,'reversed_at'=>now(),'reversal_reason'=>$reason]);
+   AuditLog::record('due.reversed',$due,['member'=>$member?->email,'amount'=>$due->amount,'reason'=>$reason,'counter_entry'=>$entry->id]);
+   if($member && !$member->trashed()) $this->suspension->maybeAutoLift($member->fresh());
+   return $entry;
+  });
  }
 }

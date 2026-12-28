@@ -2,7 +2,11 @@
 namespace App\Http\Controllers;
 use App\Models\{Copy,Loan,LoanRequest,Title,User};
 use App\Services\LoanService;
+use App\Support\{Digits,Search};
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 class LoanController extends Controller {
  private function desk(){ abort_unless(auth()->user()->isStaff()||auth()->user()->hasPermission('loans.manage'),403); }
  public function catalogue(Request $request){
@@ -58,12 +62,38 @@ class LoanController extends Controller {
   $counts=['all'=>$items->count()];
   foreach(['pending','approved','active','overdue','returned','rejected','cancelled'] as $s) $counts[$s]=$items->where('status',$s)->count();
   if($tab!=='all') $items=$items->where('status',$tab);
+  $sorted=$items->sortByDesc('date')->values();
+  $perPage=30;
+  $page=max(1,(int)$request->integer('page',1));
+  $pagedItems=new LengthAwarePaginator($sorted->forPage($page,$perPage)->values(),$sorted->count(),$perPage,$page,[
+    'path'=>$request->url(),'query'=>$request->query(),
+  ]);
   $members=User::where('status','active')->whereNotIn('user_type',['super_admin','librarian'])
-    ->whereNull('suspended_at')->orderBy('name')->get();
+    ->whereNull('suspended_at')->orderBy('name')->limit(20)->get();
   $availableTitles=Title::whereHas('copies',fn($q)=>$q->where('status','available'))
-    ->withCount(['copies as available_count'=>fn($q)=>$q->where('status','available')])->orderBy('title')->get();
-  return view('loans.requests',['items'=>$items->sortByDesc('date')->values(),'tab'=>$tab,'counts'=>$counts,
+    ->withCount(['copies as available_count'=>fn($q)=>$q->where('status','available')])->orderBy('title')->limit(50)->get();
+  return view('loans.requests',['items'=>$pagedItems,'tab'=>$tab,'counts'=>$counts,
     'members'=>$members,'availableTitles'=>$availableTitles]);
+ }
+ public function membersSearch(Request $request){
+  $this->desk();
+  $term=trim((string)$request->q);
+  $canSee=auth()->user()->canSeeContact();
+  $members=User::with('role')->where('status','active')->whereNotIn('user_type',['super_admin','librarian'])
+    ->whereNull('suspended_at')
+    ->when($term!=='',fn($q)=>$q->where(function($w) use($term,$canSee){
+      Search::whereLike($w,'name',$term);
+      Search::orWhereLike($w,'academic_number',$term);
+      if($canSee) Search::orWhereLike($w,'email',$term);
+    }))
+    ->orderBy('name')->limit(20)->get()
+    ->map(fn(User $m)=>[
+      'id'=>$m->id,
+      'name'=>$m->name,
+      'academic_number'=>$m->academic_number,
+      'type_label'=>$m->typeLabel(),
+    ]);
+  return response()->json(['members'=>$members]);
  }
  public function approve(LoanRequest $loanRequest, LoanService $loans){
   $this->desk(); $loans->approve(auth()->user(),$loanRequest);
@@ -90,33 +120,35 @@ class LoanController extends Controller {
   $this->desk();
   if($request->filled('new_email')) $request->merge(['new_email'=>mb_strtolower(trim((string)$request->input('new_email')))]);
   $data=$request->validate(['title_id'=>['required','exists:titles,id'],'member_id'=>['nullable','exists:users,id'],
-    'new_name'=>['nullable','string','max:255'],'new_email'=>['nullable','email','unique:users,email'],
+    'new_name'=>['nullable','string','max:255'],'new_email'=>['nullable','email','unique:users,email',function($attr,$val,$fail){
+      if($val && User::withTrashed()->whereRaw('LOWER(email) = ?',[mb_strtolower(trim((string)$val))])->exists())
+        $fail('البريد الإلكتروني مسجّل بالفعل.');
+    }],
     'new_phone'=>['nullable','string','max:30'],'new_academic_number'=>['nullable','string','max:50','unique:users,academic_number'],
     'new_type'=>['nullable','in:student,doctor']]);
   $title=Title::findOrFail($data['title_id']);
   if($title->internal_only) return back()->withErrors(['title_id'=>'هذا الكتاب للقراءة داخل المكتبة فقط ولا يُعار.']);
-  $copy=$title->availableCopies()->first();
-  if(!$copy) return back()->withErrors(['title_id'=>'لا نسخة متاحة من هذا العنوان.']);
-  $tempNote='';
-  if(!empty($data['member_id'])) $member=User::findOrFail($data['member_id']);
-  else {
-    if(empty($data['new_name'])||empty($data['new_email'])||empty($data['new_phone']))
-      return back()->withInput()->withErrors(['new_name'=>'اختر مستفيدًا موجودًا أو املأ بيانات تسجيل مستفيد جديد.']);
-    $result=app(\App\Services\AccountService::class)->create(auth()->user(),[
-      'user_type'=>$data['new_type']??'student','name'=>$data['new_name'],'email'=>$data['new_email'],
-      'phone'=>$data['new_phone'],'academic_number'=>$data['new_academic_number']??null]);
-    $member=$result['user']; $tempNote=' كلمة مروره المؤقتة (مرة واحدة): '.$result['temporary_password'];
-  }
-  try {
-    $loan=$loans->directLend($member,$copy);
-  } catch(\Illuminate\Validation\ValidationException $e){
-    if($tempNote!=='') return back()->with('success','أُنشئ حساب '.$member->name.'.'.$tempNote)->withErrors($e->errors());
-    throw $e;
-  }
+  if(empty($data['member_id']) && (empty($data['new_name'])||empty($data['new_email'])||empty($data['new_phone'])))
+    return back()->withInput()->withErrors(['new_name'=>'اختر مستفيدًا موجودًا أو املأ بيانات تسجيل مستفيد جديد.']);
+  [$member,$loan,$tempNote,$copy]=DB::transaction(function() use($data,$title,$loans){
+    $copy=Copy::where('title_id',$title->id)->where('status','available')->orderBy('id')->lockForUpdate()->first();
+    if(!$copy) throw ValidationException::withMessages(['title_id'=>'لا نسخة متاحة من هذا العنوان.']);
+    $temp='';
+    if(!empty($data['member_id'])){
+      $m=User::findOrFail($data['member_id']);
+    } else {
+      $res=app(\App\Services\AccountService::class)->create(auth()->user(),[
+        'user_type'=>$data['new_type']??'student','name'=>$data['new_name'],'email'=>$data['new_email'],
+        'phone'=>$data['new_phone'],'academic_number'=>$data['new_academic_number']??null]);
+      $m=$res['user']; $temp=' كلمة مروره المؤقتة (مرة واحدة): '.$res['temporary_password'];
+    }
+    $l=$loans->directLend($m,$copy);
+    return [$m,$l,$temp,$copy];
+  });
   return back()->with('success','سُلّم «'.$title->title.'» إلى '.$member->name.'. التيكيت: '.$loan->ticket_number.$tempNote);
  }
  private function resolveCopy(string $code): Copy {
-  $code=\App\Support\Digits::normalize($code);
+  $code=Digits::normalize($code);
   $low=mb_strtolower($code);
   $copy=Copy::where('barcode',$code)->first() ?? Copy::whereRaw('LOWER(barcode) = ?',[$low])->first();
   if($copy) return $copy;
@@ -124,17 +156,23 @@ class LoanController extends Controller {
     ?? Title::whereRaw('LOWER(barcode) = ? OR LOWER(code) = ?',[$low,$low])->first();
   if($title){ $c=$title->availableCopies()->first();
     if($c) return $c;
-    throw \Illuminate\Validation\ValidationException::withMessages(['barcode'=>'لا نسخة متاحة من هذا العنوان.']); }
-  throw \Illuminate\Validation\ValidationException::withMessages(['barcode'=>'باركود/كود غير معروف: '.$code]);
+    throw ValidationException::withMessages(['barcode'=>'لا نسخة متاحة من هذا العنوان.']); }
+  throw ValidationException::withMessages(['barcode'=>'باركود/كود غير معروف: '.$code]);
  }
- /** Return panel: ticket OR copy barcode OR title code. */
+ /** Return panel: ticket OR copy barcode OR unambiguous title code. */
  public function returnByCode(Request $request){
   $this->desk();
   $data=$request->validate(['code'=>['required','string']]);
-  $code=\App\Support\Digits::normalize($data['code']); $low=mb_strtolower($code);
+  $code=Digits::normalize($data['code']); $low=mb_strtolower($code);
   $loan=Loan::active()->whereRaw('LOWER(ticket_number) = ?',[$low])->first()
-    ?? Loan::active()->whereHas('copy',fn($q)=>$q->whereRaw('LOWER(barcode) = ?',[$low]))->first()
-    ?? Loan::active()->whereHas('title',fn($q)=>$q->whereRaw('LOWER(barcode) = ? OR LOWER(code) = ?',[$low,$low]))->first();
+    ?? Loan::active()->whereHas('copy',fn($q)=>$q->whereRaw('LOWER(barcode) = ?',[$low]))->first();
+  if(!$loan){
+    $titleMatches=Loan::active()->whereHas('title',fn($q)=>$q->whereRaw('LOWER(barcode) = ? OR LOWER(code) = ?',[$low,$low]))->get();
+    if($titleMatches->count()>1){
+      return back()->withErrors(['code'=>"توجد {$titleMatches->count()} إعارات نشطة لهذا العنوان؛ أدخل باركود النسخة نفسها أو رقم التيكيت لتحديد الإعارة المقصودة."]);
+    }
+    $loan=$titleMatches->first();
+  }
   if(!$loan){
     $copy=Copy::whereRaw('LOWER(barcode) = ?',[$low])->first();
     if($copy && $copy->status==='written_off')

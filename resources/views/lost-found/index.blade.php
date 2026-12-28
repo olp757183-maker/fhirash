@@ -14,26 +14,25 @@
 @foreach(\App\Models\LostFoundItem::STATUSES as $k=>$v)
 <a class="chip {{ request('status')===$k?'active':'' }}" href="{{ route('lost_found.index',['status'=>$k]) }}">{{ $v }} ({{ $counts[$k] }})</a>@endforeach</div>
 <div class="card tbl-wrap"><table style="min-width:920px"><tr><th>الغرض</th><th>الوصف</th><th>مكان العثور</th><th>تاريخ العثور</th>
-<th>الحالة</th><th>المستلم / تاريخ التسليم</th><th>ملاحظات</th>@if($staff)<th>إجراءات</th>@endif</tr>
+<th>الحالة</th><th>@if($staff)المستلم / تاريخ التسليم@else تاريخ التسليم@endif</th>@if($staff)<th>ملاحظات</th><th>إجراءات</th>@endif</tr>
 @forelse($items as $i)<tr><td><strong>{{ $i->name }}</strong></td><td style="white-space:normal">{{ $i->description }}</td>
 <td style="white-space:normal">{{ $i->found_place }}</td><td>{{ $i->found_at->toDateString() }}</td>
 <td><span class="badge {{ ['waiting'=>'b-amber','delivered'=>'b-green','archived'=>'b-slate'][$i->status] }}">
 {{ \App\Models\LostFoundItem::STATUSES[$i->status] }}</span></td>
-<td>{{ $i->recipient_name }}@if($i->delivered_at) — {{ $i->delivered_at->toDateString() }}@endif</td>
-<td style="white-space:normal">{{ $i->notes }}</td>
-@if($staff)<td>
+<td>@if($staff){{ $i->recipient_name }}@if($i->delivered_at) — {{ $i->delivered_at->toDateString() }}@endif @else{{ $i->delivered_at?->toDateString() ?? '—' }}@endif</td>
+@if($staff)<td style="white-space:normal">{{ $i->notes }}</td><td>
 @if($i->status==='waiting')<details><summary class="btn small green">تسليم للمالك</summary>
 <form method="post" action="{{ route('lost_found.deliver',$i) }}">@csrf
 <p class="muted">تحقق من هوية المستلم ووصفه للغرض قبل التسليم.</p>
 <label>اسم المستلم (المالك) *</label><input name="recipient_name" required>
-<label>تاريخ التسليم *</label><input type="date" name="delivered_at" required value="{{ now()->toDateString() }}">
+<label>تاريخ التسليم *</label><input type="date" name="delivered_at" required value="{{ \App\Services\InstitutionClock::today()->toDateString() }}">
 <button class="btn small green">تأكيد التسليم</button></form></details>
 <form method="post" action="{{ route('lost_found.archive',$i) }}" onsubmit="return confirm('أرشفة الغرض؟')">@csrf
 <button class="btn small ghost">أرشفة</button></form>
 @elseif($i->status==='archived')
 <form method="post" action="{{ route('lost_found.unarchive',$i) }}">@csrf<button class="btn small sky">إعادة للانتظار</button></form>
 @else مُسلّم — لا إجراءات @endif</td>@endif</tr>
-@empty<tr><td colspan="8">لا أغراض مطابقة.</td></tr>@endforelse</table>{{ $items->links() }}
+@empty<tr><td colspan="{{ $staff ? 8 : 6 }}">لا أغراض مطابقة.</td></tr>@endforelse</table>{{ $items->links() }}
 <p class="muted">الخصوصية: بعض الأوصاف محجوبة جزئيًا حمايةً للمالك؛ التحقق الكامل عند مكتب الاستقبال.</p></div>
 @if($staff)<div id="addLostFoundModal" class="app-modal-backdrop" onclick="if(event.target===this)closeInlineModal('addLostFoundModal')">
 <div class="app-modal-window" style="max-width:44rem" role="dialog" aria-modal="true">
@@ -44,7 +43,7 @@
 <div><label>اسم الغرض *</label><input name="name" required placeholder="مثال: محفظة جلدية بنية"></div>
 <div><label>مكان العثور *</label><input name="found_place" required placeholder="مثال: قاعة المطالعة — طاولة 12"></div>
 <div><label>الوصف *</label><textarea name="description" required rows="3"></textarea></div>
-<div><label>تاريخ العثور *</label><input type="date" name="found_at" required value="{{ now()->toDateString() }}"></div>
+<div><label>تاريخ العثور *</label><input type="date" name="found_at" required value="{{ \App\Services\InstitutionClock::today()->toDateString() }}"></div>
 <div style="grid-column:1/-1"><label>ملاحظات</label><textarea name="notes" rows="2"></textarea></div></div>
 <p style="margin-bottom:0"><button class="btn">تسجيل الغرض</button> <button type="button" class="btn ghost" onclick="closeInlineModal('addLostFoundModal')">إلغاء</button></p>
 </form></div></div></div></div>@endif

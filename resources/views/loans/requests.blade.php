@@ -37,18 +37,17 @@ body.dark .pick-item.selected{color:#fff}
 <div class="grid2" style="margin-bottom:1rem">
   <div class="card" style="background:var(--brand50);border-color:var(--brand200);margin-bottom:0">
     <h2 style="margin-top:0;font-size:1.05rem">⊡ تسليم كتاب</h2>
-    <p class="sub" style="margin:0">امسح QR أو اكتب كود الكتاب/الباركود يدويًا (جرب: BC1001) واختر المستفيد.</p>
+    <p class="sub" style="margin:0">امسح باركود النسخة أو اكتب باركود النسخة/كود الكتاب يدويًا واختر المستفيد.</p>
     <form method="post" action="{{ route('loans.direct') }}" class="inline-form" onsubmit="return validateDirectLend()">@csrf
       <div class="ac-wrap">
         <input type="hidden" name="member_id" id="directMemberId" value="{{ old('member_id') }}">
         <input type="text" id="directMemberSearch" autocomplete="off" required placeholder="ابحث باسم المستفيد أو رقمه…"
-               oninput="filterDirectMembers(this.value)" onfocus="filterDirectMembers(this.value)">
+               oninput="searchDirectMembers(this.value)" onfocus="searchDirectMembers(this.value)">
         <div id="directMemberSuggestions" class="ac-list">
           @foreach($members as $m)
             <div class="ac-item"
                  data-id="{{ $m->id }}"
                  data-name="{{ $m->name }}"
-                 data-search="{{ mb_strtolower($m->name.' '.$m->academic_number.' '.$m->email.' '.$m->typeLabel()) }}"
                  onclick="pickDirectMember(this)">
               <span>{{ $m->name }}@if($m->academic_number) <span class="muted mono" dir="ltr">({{ $m->academic_number }})</span>@endif</span>
               <span class="badge">{{ $m->typeLabel() }}</span>
@@ -64,7 +63,7 @@ body.dark .pick-item.selected{color:#fff}
   </div>
   <div class="card" style="margin-bottom:0">
     <h2 style="margin-top:0;font-size:1.05rem">↩ إرجاع كتاب</h2>
-    <p class="sub" style="margin:0">اكتب رقم التيكيت (مثل TKT-00013) أو كود الكتاب المرجع.</p>
+    <p class="sub" style="margin:0">أدخل رقم التيكيت أو باركود النسخة المرجَعة.</p>
     <form method="post" action="{{ route('loans.return_by_code') }}" class="inline-form">@csrf
       <input name="code" id="returnBarcodeInput" dir="ltr" required placeholder="رقم التيكيت أو باركود النسخة" data-barcode-input data-barcode-next="returnByCodeSubmit">
       <button type="button" class="btn secondary" onclick="openCameraScanner('returnBarcodeInput','returnByCodeSubmit',{autoSubmit:true})" title="مسح بالكاميرا" aria-label="مسح بالكاميرا">📷 مسح بالكاميرا</button>
@@ -106,6 +105,7 @@ body.dark .pick-item.selected{color:#fff}
       </td>
     </tr>@empty<tr><td colspan="9">لا عناصر في هذا التبويب.</td></tr>@endforelse
   </table>
+  {{ $items->links() }}
 </div>
 
 <div id="checkoutModal" class="modal-backdrop" onclick="if(event.target===this)closeCheckoutModal()">
@@ -138,12 +138,12 @@ body.dark .pick-item.selected{color:#fff}
       </div>
 
       <div id="existingMemberPane">
-        <input type="text" id="memberSearchInput" placeholder="ابحث بالاسم أو الرقم الأكاديمي أو البريد…" oninput="filterPickList('memberPickList', this.value)">
+        <input type="text" id="memberSearchInput" placeholder="ابحث بالاسم أو الرقم الأكاديمي…" oninput="searchModalMembers(this.value)">
         <input type="hidden" name="member_id" id="selectedMemberId" value="{{ old('member_id') }}">
         <div id="memberPickList" class="pick-list" style="max-height:10rem">
           @foreach($members as $m)
             <div class="pick-item {{ (string)old('member_id')===(string)$m->id?'selected':'' }}"
-                 data-search="{{ mb_strtolower($m->name.' '.$m->academic_number.' '.$m->email.' '.$m->typeLabel()) }}"
+                 data-id="{{ $m->id }}"
                  onclick="selectMember(this, '{{ $m->id }}')">
               <span>{{ $m->name }} @if($m->academic_number)<span class="muted mono" dir="ltr">({{ $m->academic_number }})</span>@endif</span>
               <span class="badge">{{ $m->typeLabel() }}</span>
@@ -212,17 +212,52 @@ document.addEventListener('click', e=>{
   const wrap = document.querySelector('.ac-wrap');
   if(wrap && !wrap.contains(e.target)) document.getElementById('directMemberSuggestions').classList.remove('open');
 });
-function filterDirectMembers(query){
-  const list = document.getElementById('directMemberSuggestions');
-  const q = query.trim().toLowerCase();
-  document.getElementById('directMemberId').value = '';
-  let shown = 0;
-  list.querySelectorAll('.ac-item').forEach(el=>{
-    const match = !q || el.dataset.search.includes(q);
-    el.style.display = match ? 'flex' : 'none';
-    if(match) shown++;
+const MEMBERS_SEARCH_URL = @json(route('loans.members_search'));
+let directTimer = null;
+let modalTimer = null;
+function escapeHtml(s){
+  return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+async function fetchMembersList(query){
+  const res = await fetch(MEMBERS_SEARCH_URL + '?q=' + encodeURIComponent(query||''), {
+    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
   });
-  list.classList.toggle('open', shown > 0);
+  if(!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.members) ? data.members : [];
+}
+function searchDirectMembers(query){
+  const list = document.getElementById('directMemberSuggestions');
+  document.getElementById('directMemberId').value = '';
+  clearTimeout(directTimer);
+  directTimer = setTimeout(async ()=>{
+    try{
+      const members = await fetchMembersList(query);
+      list.innerHTML = members.map(m =>
+        `<div class="ac-item" data-id="${m.id}" data-name="${escapeHtml(m.name)}" onclick="pickDirectMember(this)">` +
+        `<span>${escapeHtml(m.name)}${m.academic_number ? ' <span class="muted mono" dir="ltr">(' + escapeHtml(m.academic_number) + ')</span>' : ''}</span>` +
+        `<span class="badge">${escapeHtml(m.type_label)}</span></div>`
+      ).join('');
+      list.classList.toggle('open', members.length > 0);
+    }catch(e){}
+  }, 160);
+}
+function searchModalMembers(query){
+  const list = document.getElementById('memberPickList');
+  const selectedId = document.getElementById('selectedMemberId').value;
+  clearTimeout(modalTimer);
+  modalTimer = setTimeout(async ()=>{
+    try{
+      const members = await fetchMembersList(query);
+      list.innerHTML = members.length
+        ? members.map(m =>
+            `<div class="pick-item${String(selectedId)===String(m.id)?' selected':''}" data-id="${m.id}" onclick="selectMember(this,'${m.id}')">` +
+            `<span>${escapeHtml(m.name)}${m.academic_number ? ' <span class="muted mono" dir="ltr">(' + escapeHtml(m.academic_number) + ')</span>' : ''}</span>` +
+            `<span class="badge">${escapeHtml(m.type_label)}</span></div>`
+          ).join('')
+        : '<div class="pick-item muted">لا توجد نتائج مطابقة.</div>';
+    }catch(e){}
+  }, 160);
 }
 function pickDirectMember(el){
   document.getElementById('directMemberId').value = el.dataset.id;
