@@ -1,0 +1,44 @@
+<?php
+namespace App\Http\Controllers;
+use App\Models\{AuditLog,LostFoundItem};
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+class LostFoundController extends Controller {
+ private function staff(){ abort_unless(auth()->user()->isStaff()||auth()->user()->hasPermission('lost_found.manage'),403); }
+ public function index(Request $request){
+  abort_unless(auth()->user()->hasModule('lost-found'),403);
+  $items=LostFoundItem::when($request->status,fn($q)=>$q->where('status',$request->status))
+   ->when($request->q,fn($q)=>$q->where(fn($w)=>$w->where('name','like',"%{$request->q}%")
+     ->orWhere('description','like',"%{$request->q}%")->orWhere('found_place','like',"%{$request->q}%")
+     ->orWhere('notes','like',"%{$request->q}%")->orWhere('recipient_name','like',"%{$request->q}%")))
+   ->latest('found_at')->paginate(50)->withQueryString();
+  return view('lost-found.index',['items'=>$items,
+    'counts'=>['total'=>LostFoundItem::count(),'waiting'=>LostFoundItem::where('status','waiting')->count(),
+      'delivered'=>LostFoundItem::where('status','delivered')->count(),'archived'=>LostFoundItem::where('status','archived')->count()],
+    'staff'=>auth()->user()->isStaff()||auth()->user()->hasPermission('lost_found.manage')]);
+ }
+ public function store(Request $request){ $this->staff();
+  $d=$request->validate(['name'=>['required','string','max:255'],'description'=>['required','string'],
+   'found_place'=>['required','string','max:255'],'found_at'=>['required','date'],'notes'=>['nullable','string']]);
+  $i=LostFoundItem::create($d+['status'=>'waiting','recorded_by'=>auth()->id()]);
+  AuditLog::record('lost_found.registered',$i,['name'=>$i->name]);
+  return back()->with('success','سُجّل الغرض الموجود داخل المكتبة.');
+ }
+ public function deliver(Request $request, LostFoundItem $item){ $this->staff();
+  abort_unless($item->status==='waiting',422);
+  $d=$request->validate(['recipient_name'=>['required','string','max:255'],'delivered_at'=>['required','date']]);
+  $item->update($d+['status'=>'delivered']);
+  AuditLog::record('lost_found.delivered',$item,['recipient'=>$d['recipient_name']]);
+  return back()->with('success','سُلّم الغرض لمالكه بعد التحقق.');
+ }
+ public function archive(LostFoundItem $item){ $this->staff();
+  abort_unless($item->status==='waiting',422);
+  $item->update(['status'=>'archived']); AuditLog::record('lost_found.archived',$item);
+  return back()->with('success','أُرشف الغرض.');
+ }
+ public function unarchive(LostFoundItem $item){ $this->staff();
+  abort_unless($item->status==='archived',422);
+  $item->update(['status'=>'waiting']); AuditLog::record('lost_found.unarchived',$item);
+  return back()->with('success','أُعيد الغرض للانتظار.');
+ }
+}
